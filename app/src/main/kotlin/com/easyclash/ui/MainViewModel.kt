@@ -175,7 +175,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setMode(mode: ProxyMode) {
         store.update { it.mode = mode }
-        viewModelScope.launch { VpnState.api?.let { runCatching { it.setMode(mode.coreValue) } } }
+        viewModelScope.launch {
+            VpnState.api?.let { api ->
+                RegionLock.syncGlobal(api, settings.value.lockedRegion != null, mainGroup)
+                runCatching { api.setMode(mode.coreValue) }
+            }
+        }
     }
 
     fun selectProxy(group: String, name: String) = viewModelScope.launch {
@@ -187,6 +192,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     // 用户手动改了主组，说明不想再锁地区：其他组恢复锁定前的选择
                     RegionLock.release(api, store, mainGroup, skip = group)
                     store.update { it.lockedRegion = null }
+                    RegionLock.syncGlobal(api, false, mainGroup)
                 }
                 // 锁定期间单独给某个组指定了别的：尊重这个选择，重新应用锁定时跳过它
                 name != ConfigBuilder.REGION_SELECTOR -> store.update { it.regionExempt.add(group); it.regionSaved.remove(group) }
@@ -255,6 +261,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (regionGroups.none { it.code == code }) { say("当前订阅里没有${region.displayName}的节点"); return@launch }
             runCatching { RegionLock.apply(api, store, mainGroup, region) }.onFailure { say("切换失败：${it.message}") }
         }
+        RegionLock.syncGlobal(api, code != null, mainGroup)
         refreshProxies()
     }
 

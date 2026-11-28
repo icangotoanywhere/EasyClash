@@ -63,6 +63,24 @@ object RegionLock {
         store.update { it.regionSaved = saved }
     }
 
+    /**
+     * 让「全局」模式用的 GLOBAL 组指向代理：锁定了地区就指向「地区选择」，没锁定就指向订阅的主组。
+     * 内核自动生成的 GLOBAL 组第一项是 DIRECT，不设置的话「全局」模式反而全部直连、暴露真实 IP（v1.0.43 及以前的 bug）。
+     * GLOBAL 组在节点页不显示，用户没法手动选，所以每次都直接设置。与电脑版 app.go 的 syncGlobal 一致。
+     */
+    suspend fun syncGlobal(api: CoreApi, locked: Boolean, mainGroup: String) {
+        val px = runCatching { api.proxies() }.getOrNull() ?: return
+        val g = px["GLOBAL"] ?: return
+        val target = when {
+            locked && SEL in g.all -> SEL
+            mainGroup.isNotEmpty() && mainGroup in g.all && leadsToProxy(px, mainGroup) -> mainGroup
+            else -> g.all.firstOrNull { it != "GLOBAL" && leadsToProxy(px, it) }   // 找不到主组：第一个通向代理节点的条目
+        } ?: return
+        if (target != g.now && runCatching { api.select("GLOBAL", target) }.isSuccess) {
+            com.easyclash.vpn.VpnState.appendLog("[APP] 全局模式出口：$target")
+        }
+    }
+
     /** 解除锁定：把锁定时切过去的组恢复原来的选择（skip 是用户刚手动改过、不用恢复的组） */
     suspend fun release(api: CoreApi, store: Store, mainGroup: String, skip: String? = null) {
         val px = runCatching { api.proxies() }.getOrDefault(emptyMap())

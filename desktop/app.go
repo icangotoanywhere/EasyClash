@@ -524,6 +524,7 @@ func (a *App) applyRegionLock(api *CoreAPI, mainGroup string) {
 	for _, r := range regs {
 		_ = api.Unfix(r.GroupName())
 	}
+	defer a.syncGlobal(api, mainGroup)
 	if st.LockedRegion == "" {
 		if len(st.RegionSaved) > 0 {
 			a.lockRelease(api, mainGroup, "")
@@ -535,6 +536,48 @@ func (a *App) applyRegionLock(api *CoreAPI, mainGroup string) {
 		if r.Code == st.LockedRegion {
 			_ = a.lockApply(api, mainGroup, r)
 			return
+		}
+	}
+}
+
+// syncGlobal 让「全局」模式用的 GLOBAL 组指向代理：锁定了地区就指向「地区选择」，没锁定就指向订阅的主组。
+// 内核自动生成的 GLOBAL 组第一项是 DIRECT，不设置的话「全局」模式反而全部直连、暴露真实 IP（v1.0.43 及以前的 bug）。
+// GLOBAL 组在节点页不显示，用户没法手动选，所以每次都直接设置。
+func (a *App) syncGlobal(api *CoreAPI, mainGroup string) {
+	px, err := api.Proxies()
+	if err != nil {
+		return
+	}
+	g, ok := px["GLOBAL"]
+	if !ok {
+		return
+	}
+	has := func(n string) bool {
+		for _, x := range g.All {
+			if x == n {
+				return true
+			}
+		}
+		return false
+	}
+	target := ""
+	switch {
+	case a.store.Settings().LockedRegion != "" && has(regionSelector):
+		target = regionSelector
+	case mainGroup != "" && has(mainGroup) && leadsToProxy(px, mainGroup):
+		target = mainGroup
+	default:
+		// 找不到主组：退回 GLOBAL 里第一个最终通向代理节点的条目
+		for _, x := range g.All {
+			if x != "GLOBAL" && leadsToProxy(px, x) {
+				target = x
+				break
+			}
+		}
+	}
+	if target != "" && target != g.Now {
+		if err := api.Select("GLOBAL", target); err == nil {
+			appendLog("[APP] 全局模式出口：" + target)
 		}
 	}
 }
@@ -747,6 +790,8 @@ func (a *App) startMaintenance(api *CoreAPI, checkGeo bool) {
 func (a *App) SetMode(mode string) {
 	a.store.Update(func(s *Settings) { s.Mode = mode })
 	if api := a.API(); api != nil {
+		main, _ := a.runtime()
+		a.syncGlobal(api, main)
 		_ = api.SetMode(mode)
 		go a.CheckNodes()
 	}
@@ -771,6 +816,7 @@ func (a *App) SelectProxy(group, name string) error {
 		// 用户手动改了主组，说明不想再锁地区：其他组恢复锁定前的选择
 		a.lockRelease(api, main, group)
 		a.store.Update(func(s *Settings) { s.LockedRegion = "" })
+		a.syncGlobal(api, main)
 	case name != regionSelector:
 		// 锁定期间单独给某个组指定了别的：尊重这个选择，重新应用锁定时跳过它
 		a.store.Update(func(s *Settings) {
@@ -804,6 +850,7 @@ func (a *App) LockRegion(code string) error {
 		a.store.Update(func(s *Settings) { s.LockedRegion = "" })
 		if api != nil {
 			a.lockRelease(api, main, "")
+			a.syncGlobal(api, main)
 		}
 		// 未连接时保留记录，下次连接时再恢复
 		return nil
@@ -815,6 +862,7 @@ func (a *App) LockRegion(code string) error {
 	for _, r := range regions {
 		if r.Code == code {
 			err := a.lockApply(api, main, r)
+			a.syncGlobal(api, main)
 			go a.CheckNodes()
 			return err
 		}

@@ -182,6 +182,7 @@ class EasyClashVpnService : VpnService() {
             startTrafficMonitor(api)
             startNodeMonitor(api)
             startMaintenance(api)
+            bgScope.launch { connectNodeCheck(api) }
         } catch (e: Throwable) {
             VpnState.appendLog("[APP] 启动失败：${e.message}")
             VpnState.setError(friendly(e))
@@ -200,12 +201,17 @@ class EasyClashVpnService : VpnService() {
         // 那个功能已去掉（查询服务的地区数据本身不可靠），这里取消所有地区组的钉住，恢复按延迟自动选
         for (r in VpnState.regionGroups) runCatching { api.unfix(r.groupName) }
         val code = s.lockedRegion
-        if (code == null) {
-            if (s.regionSaved.isNotEmpty()) runCatching { RegionLock.release(api, store, mainGroup) }
-            return
+        try {
+            if (code == null) {
+                if (s.regionSaved.isNotEmpty()) runCatching { RegionLock.release(api, store, mainGroup) }
+                return
+            }
+            val region = VpnState.regionGroups.firstOrNull { it.code == code } ?: return
+            runCatching { RegionLock.apply(api, store, mainGroup, region) }
+        } finally {
+            // 「全局」模式用的 GLOBAL 组也指向代理（否则默认 DIRECT，全局反而全部直连）
+            RegionLock.syncGlobal(api, store.settings.value.lockedRegion != null, mainGroup)
         }
-        val region = VpnState.regionGroups.firstOrNull { it.code == code } ?: return
-        runCatching { RegionLock.apply(api, store, mainGroup, region) }
     }
 
     // ---------------- Claude 联网前先确认（见 ClaudeGuard） ----------------
@@ -411,6 +417,29 @@ class EasyClashVpnService : VpnService() {
         scope.cancel()
         bgScope.cancel()
         super.onDestroy()
+    }
+
+    /**
+     * 连接后测一遍锁定地区的全部节点（与电脑版 app.go 的 CheckNodes / nodeCheck 一致）：
+     * 节点页一打开就有延迟数字，内核也顺带切到该地区最快的节点；一个都不通就在日志里提醒。
+     * 刚连接时第一次测速偶尔因 DNS 冷启动超时，隔 2 秒再确认一次。没锁定地区或直连模式不测。
+     */
+    private suspend fun connectNodeCheck(api: CoreApi) {
+        val s = EasyClashApp.instance.store.settings.value
+        if (s.mode == ProxyMode.DIRECT) return
+        val region = lockedRegion(s.lockedRegion) ?: return
+        var res = api.groupDelay(region.groupName)
+        if (res.isEmpty()) {
+            delay(2000)
+            if (VpnState.api !== api) return
+            res = api.groupDelay(region.groupName)
+        }
+        VpnState.appendLog(
+            if (res.isEmpty()) "[APP] 节点检查：锁定的「${region.displayName}」节点全部连不上（测速超时）。走代理的网站和 App（包括 Claude）会打不开，可以换个地区或换个订阅试试"
+            else "[APP] 节点检查：「${region.displayName}」${res.size} 个节点测通"
+        )
+        delay(1500)   // 内核对自动组的「最快」结果有几秒缓存，稍等再刷新通知
+        if (VpnState.api === api) refreshNodeInfo(api)
     }
 
     // ---------------- 通知 ----------------
