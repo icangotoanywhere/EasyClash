@@ -51,6 +51,9 @@ App 与内核之间：启动时生成完整的 mihomo YAML，之后切节点、�
 - **地区自动组**：`url-test`，测速地址 `https://www.gstatic.com/generate_204`，`tolerance: 50`，`lazy: true`，间隔由用户设置（安卓默认 5 分钟、电脑版默认 2 分钟）。规则是：当前节点测速失败，或者比最快的节点慢超过 50 ms，才切换。2026-11 评估过「连续两轮失败才切」「多次采样取中位数」，决定不做。
 - **`unified-delay: true`**：只计连接建好后的第二次请求，各协议的握手开销不计入，让 SS / Trojan / VLESS / Hysteria2 等不同协议之间的比较公平。不要关。
 - **v1.0.25 去掉了「备用节点关键字 / 优先·备用分级」**（原本用来把「中转」节点降级），判断为没有必要。旧版本保存的 `backupKeyword`、`backupPenaltyMs` 设置会被忽略。
+- **「全局」模式与 GLOBAL 组（v1.0.44）**：内核自动生成的 `GLOBAL` 组第一项是 DIRECT，锁定逻辑（`lockTargets` / `RegionLock.targets`）又特意跳过它，结果 v1.0.43 及以前「全局」模式全部直连、暴露真实 IP。现在由 `syncGlobal`（电脑版 `app.go`、安卓 `RegionLock.kt`）把 GLOBAL 指向「🌍 地区选择」（已锁定）或主组（未锁定），在连接 / 重载（`applyRegionLock` 末尾）、切模式、锁定 / 解除、手动改主组后都调用。GLOBAL 在节点页不显示，用户不能手选，所以每次直接覆盖。
+- **连接后节点检查**：电脑版 `CheckNodes`（首页提示），安卓 v1.0.44 起 `EasyClashVpnService.connectNodeCheck`（只写日志）：锁定了地区就测该地区组，首次全不通隔 2 秒再确认。
+- **系统代理模式的局限**：Go 写的程序（如 Antigravity 的 `language_server.exe`）不读 Windows 系统代理，只认 `HTTPS_PROXY` 环境变量，会绕过 EasyClash 直连（2026-11 维护者遇到 Antigravity 客户端登录失败）。办法是 TUN 模式，或给该程序单独设环境变量。
 - **出境直连失败自动转代理**：只做「直连 → 代理」这一个方向，代理失败绝不改走直连（避免暴露真实 IP）。
 - **国际 AI 服务强制走代理（v1.0.29，默认开）**：`AI_DOMAINS` 里的域名有 `DOMAIN-SUFFIX` 规则指向主组，并写进配置 `easyclash-proxy-only`（`via` 主组、`domains`），由 `fallback.go` 在 DIRECT 出口处拦截：万一要直连就改走主组，主组当前也是直连 / 拒绝就拒绝。只比域名，不查连接属于哪个 App。规则顺序：屏蔽 QUIC → 用户附加规则 → 国际 AI 服务 → 微软走国内 → …… → 订阅规则（电脑版分程序规则在最前）。
 - **教训：不要按连接查所属 App。** v1.0.28 做过「每个 App 三选一（仅直连 / 按规则 / 仅代理）+ 一键推荐」，「仅代理」靠 `find-process-mode: always` 和规则最前面的 `PROCESS-NAME`，每条连接都要跨进程问一次安卓系统，用户反馈手机变卡；维护者决定 v1.0.29 整体退回 1.0.27 的分应用方式（全部 / 仅选中 / 排除选中），只保留按域名的「国际 AI 服务强制走代理」。1.0.28 保存的设置在 `Models.kt` / `store.go` 里换算回来（仅直连 → 排除名单）。以后若再做按 App 的强制代理，只能在准备直连时按需查，并先在真机上确认不卡。
