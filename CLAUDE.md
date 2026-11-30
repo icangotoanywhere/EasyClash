@@ -48,7 +48,7 @@ App 与内核之间：启动时生成完整的 mihomo YAML，之后切节点、�
 
 ## 关键设计决定（改之前先想清楚）
 
-- **地区自动组**：`url-test`，测速地址 `https://www.gstatic.com/generate_204`，`tolerance: 50`，`lazy: true`，间隔由用户设置（安卓默认 5 分钟、电脑版默认 2 分钟）。规则是：当前节点测速失败，或者比最快的节点慢超过 50 ms，才切换。2026-11 评估过「连续两轮失败才切」「多次采样取中位数」，决定不做。
+- **地区自动组**：`url-test`，测速地址 `https://www.gstatic.com/generate_204`，`tolerance: 20`，`lazy: true`，间隔由用户设置（安卓默认 5 分钟、电脑版默认 2 分钟）。规则是：当前节点测速失败，或者比最快的节点慢超过 20 ms，才切换。2026-11 评估过「连续两轮失败才切」「多次采样取中位数」，决定不做。
 - **`unified-delay: true`**：只计连接建好后的第二次请求，各协议的握手开销不计入，让 SS / Trojan / VLESS / Hysteria2 等不同协议之间的比较公平。不要关。
 - **v1.0.25 去掉了「备用节点关键字 / 优先·备用分级」**（原本用来把「中转」节点降级），判断为没有必要。旧版本保存的 `backupKeyword`、`backupPenaltyMs` 设置会被忽略。
 - **「全局」模式与 GLOBAL 组（v1.0.44）**：内核自动生成的 `GLOBAL` 组第一项是 DIRECT，锁定逻辑（`lockTargets` / `RegionLock.targets`）又特意跳过它，结果 v1.0.43 及以前「全局」模式全部直连、暴露真实 IP。现在由 `syncGlobal`（电脑版 `app.go`、安卓 `RegionLock.kt`）把 GLOBAL 指向「🌍 地区选择」（已锁定）或主组（未锁定），在连接 / 重载（`applyRegionLock` 末尾）、切模式、锁定 / 解除、手动改主组后都调用。GLOBAL 在节点页不显示，用户不能手选，所以每次直接覆盖。

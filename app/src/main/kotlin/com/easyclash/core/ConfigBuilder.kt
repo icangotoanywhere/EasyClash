@@ -301,7 +301,7 @@ object ConfigBuilder {
         g["type"] = "url-test"
         g["url"] = "https://www.gstatic.com/generate_204"
         g["interval"] = interval
-        g["tolerance"] = 50
+        g["tolerance"] = 20
         g["lazy"] = true
         if (nodes.isNotEmpty()) g["proxies"] = nodes
         if (providers.isNotEmpty()) {

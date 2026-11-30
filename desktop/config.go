@@ -531,7 +531,7 @@ func testIntervalSec(st Settings) int {
 func urlTestGroup(name string, nodes []any, providers []string, filter, exclude string, interval int) map[string]any {
 	g := map[string]any{
 		"name": name, "type": "url-test",
-		"url": "https://www.gstatic.com/generate_204", "interval": interval, "tolerance": 50, "lazy": true,
+		"url": "https://www.gstatic.com/generate_204", "interval": interval, "tolerance": 20, "lazy": true,
 	}
 	if len(nodes) > 0 {
 		g["proxies"] = nodes
