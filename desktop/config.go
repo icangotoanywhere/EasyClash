@@ -184,7 +184,8 @@ func buildConfig(subYaml []byte, st Settings, runDir string, controller string, 
 	}
 
 	var created []*Region
-	interval := testIntervalSec(st)
+	// 地区自动组平时不靠内核定时测速，由 smarttest.go 按需驱动（当前节点慢了才重测），这里只设一个很长的间隔
+	interval := regionGroupInterval
 	for _, region := range allRegions {
 		if existing[region.GroupName()] {
 			created = append(created, region)
@@ -515,7 +516,11 @@ func applyOverride(base, ov map[string]any) {
 	}
 }
 
-// testIntervalSec 自动测速组的健康检查间隔（秒）：高级页"自动测速间隔"，默认 2 分钟
+// regionGroupInterval 地区自动组在内核里的定时测速间隔（秒）：一天。内核不允许关掉定时测速（填 0 会被当成 300），
+// 平时的测速由 smarttest.go 按需触发
+const regionGroupInterval = 86400
+
+// testIntervalSec 高级页"自动测速间隔"（秒），默认 2 分钟：按需测速发现网络本身慢时，改按这个间隔测
 func testIntervalSec(st Settings) int {
 	m := st.TestIntervalMin
 	if m < 1 {
