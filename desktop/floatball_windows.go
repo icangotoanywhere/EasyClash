@@ -8,6 +8,7 @@ package main
 
 import (
 	"strings"
+	"time"
 
 	"easyclash/desktop/floatball"
 )
@@ -111,4 +112,28 @@ func plainName(s string) string {
 		b.WriteRune(r)
 	}
 	return strings.TrimSpace(b.String())
+}
+
+// floatProbe 给按需测速（smarttest.go）用的悬浮球检测结果。只有悬浮球开着、
+// 并且它这次检测确实经过了 EasyClash（经本软件的代理端口，或 TUN 模式下直接上网）时才算数。
+func (a *App) floatProbe() (delayMs int, at time.Time, usable bool) {
+	if !floatball.Running() {
+		return 0, time.Time{}, false
+	}
+	ok, ms, via, at := floatball.Last()
+	if at.IsZero() {
+		return 0, time.Time{}, false
+	}
+	st := a.store.Settings()
+	a.mu.Lock()
+	tun := a.tunOn
+	a.mu.Unlock()
+	viaUs := (st.MixedPort > 0 && via == "代理 "+ourProxyServer(st.MixedPort)) || (via == "直连" && tun)
+	if !viaUs {
+		return 0, time.Time{}, false
+	}
+	if !ok || ms <= 0 {
+		ms = 0 // 失败按超时算
+	}
+	return ms, at, true
 }

@@ -3,7 +3,8 @@ package main
 // 按需测速（与安卓版 vpn/SmartTest.kt 逻辑一致）
 //
 // 锁定了出口地区时，不再按固定间隔把整个地区测一遍，而是：
-//  1. 每 30 秒只测一下当前在用的那个节点（悬浮球 / 首页显示的延迟就是这个结果）；
+//  1. 只看当前在用的那个节点快不快：Windows 上开着悬浮球、且它测的就是经过 EasyClash 的线路时，直接用悬浮球
+//     每次的检测结果（间隔就是悬浮球右键菜单里设的刷新间隔），不另外再测；否则每 30 秒经内核测一次当前节点；
 //  2. 它超时或慢于 3000 ms，立即重测整个锁定地区，内核会换到其中最快的节点；
 //  3. 连续两次重测，最快的也慢于 3000 ms（或全部超时），说明是网络本身慢（比如晚高峰的校园网），
 //     多测也没用，改回按用户设定的「自动测速间隔」测；哪次测出 3000 ms 以内的节点，就回到第 1 步。
@@ -19,7 +20,8 @@ import (
 )
 
 const (
-	smartProbeEvery = 30 * time.Second // 测当前节点的间隔
+	smartProbeEvery = 30 * time.Second // 自己测当前节点的间隔（不用悬浮球结果时）
+	smartTick       = 5 * time.Second  // 检查有没有新的悬浮球结果的间隔
 	smartSlowMs     = 3000             // 慢于这个（毫秒）就算「慢」
 	smartSlowAfter  = 2                // 连续几次整组重测仍然慢，进入「网络本身慢」状态
 )
@@ -27,18 +29,32 @@ const (
 func (a *App) smartTestLoop(ctx context.Context, api *CoreAPI) {
 	slow := false  // 处于「网络本身慢」状态：按用户设定的间隔测
 	badStreak := 0 // 连续几次整组重测最快的仍然慢
-	var lastGroup time.Time
+	var lastGroup, lastProbe, lastFloat time.Time
 	lastRegion := ""
 
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(smartProbeEvery):
+		case <-time.After(smartTick):
 		}
 		if a.API() != api {
 			return
 		}
+		// 当前节点快不快：有新的悬浮球结果就用它；否则每 30 秒自己测一次（先占位，下面拿到节点名再测）
+		d, selfTest := 0, false
+		if fd, at, ok := a.floatProbe(); ok {
+			if !at.After(lastFloat) {
+				continue // 悬浮球还没出新结果
+			}
+			lastFloat, d = at, fd
+		} else {
+			if time.Since(lastProbe) < smartProbeEvery {
+				continue
+			}
+			lastProbe, selfTest = time.Now(), true
+		}
+
 		st := a.store.Settings()
 		px, err := api.Proxies()
 		if err != nil {
@@ -54,10 +70,13 @@ func (a *App) smartTestLoop(ctx context.Context, api *CoreAPI) {
 		}
 		label := region.Flag + " " + region.DisplayName()
 
-		// 第 1 步：测当前节点
+		// 第 1 步
 		leaf := resolveLeaf(px, region.GroupName())
+		if selfTest && leaf != "" && leaf != region.GroupName() {
+			d = api.Delay(leaf)
+		}
 		if leaf != "" && leaf != region.GroupName() {
-			if d := api.Delay(leaf); d > 0 && d <= smartSlowMs {
+			if d > 0 && d <= smartSlowMs {
 				if slow {
 					appendLog(fmt.Sprintf("[APP] 按需测速：「%s」恢复到 %d ms，回到按需测速", leaf, d))
 				}
