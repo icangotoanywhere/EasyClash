@@ -828,7 +828,7 @@ function pageAdvanced() {
   // ---- 自动测速 ----
   const ivInput = h('input', { type: 'number', min: 1, max: 1440, value: draft('testIv', String(set.testIntervalMin || 2)), oninput: (e) => { drafts.testIv = e.target.value; } });
   out.push(card('自动测速',
-    '平时不定时测速：每 30 秒只测一下当前在用的节点，它超时或慢于 3 秒，才立即把整个地区重测一遍、换到最快的。如果连续两次重测，最快的也慢于 3 秒（网络本身慢，比如晚高峰的校园网），多测也没用，就改为每隔下面这么多分钟测一次，等测出快的节点再恢复。\n\n一次整组测速每个节点只发一个很小的请求，21 个节点约 10 KB 流量。建议 1～10 分钟。',
+    '平时不定时测速：每 30 秒只测一下当前在用的节点（Windows 上开着悬浮球时，直接用悬浮球每次的检测结果，按它的刷新间隔，不另外再测），它超时或慢于 3 秒，才立即把整个地区重测一遍、换到最快的。如果连续两次重测，最快的也慢于 3 秒（网络本身慢，比如晚高峰的校园网），多测也没用，就改为每隔下面这么多分钟测一次，等测出快的节点再恢复。\n\n一次整组测速每个节点只发一个很小的请求，21 个节点约 10 KB 流量。建议 1～10 分钟。',
     h('label', { class: 'field' }, '网速慢时的测速间隔（分钟）'),
     h('div', { class: 'row' }, h('div', { class: 'grow' }, ivInput), btn('保存', () => {
       const iv = parseInt(drafts.testIv ?? ivInput.value, 10);

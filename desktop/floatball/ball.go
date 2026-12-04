@@ -837,6 +837,14 @@ var (
 	dlgProcCb uintptr
 )
 
+// Last 最近一次检测的结果：是否成功、耗时（毫秒）、经过的线路（「直连」或「代理 主机:端口」）、完成时间（没测过为零值）。
+// EasyClash 的按需测速在悬浮球开着时直接用它，不再另外测一遍。
+func Last() (ok bool, latencyMs int, via string, at time.Time) {
+	mu.Lock()
+	defer mu.Unlock()
+	return last.OK, int(last.Latency.Milliseconds()), last.Via, updatedAt
+}
+
 // Running 悬浮球是否正在显示
 func Running() bool {
 	runMu.Lock()
