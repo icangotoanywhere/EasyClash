@@ -138,13 +138,13 @@ fun AdvancedScreen(vm: MainViewModel) {
         var interval by remember(settings.testIntervalMin) { mutableStateOf(settings.testIntervalMin.toString()) }
         SectionCard(
             title = "自动测速",
-            help = "锁定地区后，每隔这么多分钟把该地区的节点测一遍，自动换到最快的。一次测速每个节点只发一个很小的请求，21 个节点约 10 KB 流量；间隔越短换节点越及时，但手机上会略微增加耗电，建议 2～10 分钟。",
+            help = "平时不定时测速：每 30 秒只测一下当前在用的节点，它超时或慢于 3 秒，才立即把整个地区重测一遍、换到最快的。如果连续两次重测，最快的也慢于 3 秒（网络本身慢，比如晚高峰的校园网），多测也没用，就改为每隔下面这么多分钟测一次，等测出快的节点再恢复。\n\n一次整组测速每个节点只发一个很小的请求，21 个节点约 10 KB 流量。间隔越短恢复得越及时，但手机上会略微增加耗电，建议 2～10 分钟。",
         ) {
             OutlinedTextField(
                 value = interval, onValueChange = { interval = it.filter(Char::isDigit).take(4) },
-                label = { Text("自动测速间隔（分钟）") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                label = { Text("网速慢时的测速间隔（分钟）") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
             )
-            HelpText("默认 5。锁定地区时每隔这么久自动重测并切到最快节点。")
+            HelpText("默认 5。只在网络本身慢、按需测速没用时才按这个间隔测；网速正常时当前节点一慢就立即重测。")
             TextButton(onClick = {
                 val m = (interval.toIntOrNull() ?: 5).coerceIn(1, 1440)
                 vm.updateSettings { it.testIntervalMin = m }

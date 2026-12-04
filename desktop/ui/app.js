@@ -414,7 +414,7 @@ function pageHome() {
     if (locked) {
       reg.append(h('div', { class: 'mt8' }), kv('锁定地区', `${locked.flag} ${locked.displayName}`));
       reg.append(kv('实际节点', resolveLeaf(locked.groupName)),
-        helpText(`每 ${set.testIntervalMin || 2} 分钟自动测速一次并切到最快节点（高级页可改）；手动测速立即生效。`));
+        helpText(`当前节点超时或慢于 3 秒时自动重测并切到最快节点；网络本身慢时改为每 ${set.testIntervalMin || 2} 分钟测一次（高级页可改）。手动测速立即生效。`));
     }
   }
   out.push(reg);
@@ -828,15 +828,15 @@ function pageAdvanced() {
   // ---- 自动测速 ----
   const ivInput = h('input', { type: 'number', min: 1, max: 1440, value: draft('testIv', String(set.testIntervalMin || 2)), oninput: (e) => { drafts.testIv = e.target.value; } });
   out.push(card('自动测速',
-    '锁定地区后，每隔这么多分钟把该地区的节点测一遍，自动换到最快的。一次测速每个节点只发一个很小的请求，21 个节点约 10 KB 流量，可以放心设短一些；建议 1～10 分钟。',
-    h('label', { class: 'field' }, '自动测速间隔（分钟）'),
+    '平时不定时测速：每 30 秒只测一下当前在用的节点，它超时或慢于 3 秒，才立即把整个地区重测一遍、换到最快的。如果连续两次重测，最快的也慢于 3 秒（网络本身慢，比如晚高峰的校园网），多测也没用，就改为每隔下面这么多分钟测一次，等测出快的节点再恢复。\n\n一次整组测速每个节点只发一个很小的请求，21 个节点约 10 KB 流量。建议 1～10 分钟。',
+    h('label', { class: 'field' }, '网速慢时的测速间隔（分钟）'),
     h('div', { class: 'row' }, h('div', { class: 'grow' }, ivInput), btn('保存', () => {
       const iv = parseInt(drafts.testIv ?? ivInput.value, 10);
       if (!(iv >= 1 && iv <= 1440)) { toast('测速间隔要在 1～1440 分钟之间'); return; }
       delete drafts.testIv;
       setSetting({ testIntervalMin: iv }, '已保存');
     }, 'outlined')),
-    helpText('默认 2。锁定地区时每隔这么久自动重测并切到最快节点。', 'mt4')));
+    helpText('默认 2。只在网络本身慢、按需测速没用时才按这个间隔测；网速正常时当前节点一慢就立即重测。', 'mt4')));
 
   // ---- 附加规则 ----
   const rules = h('textarea', { class: 'mono', placeholder: 'DOMAIN-SUFFIX,example.com,DIRECT', oninput: (e) => { drafts.rules = e.target.value; } });

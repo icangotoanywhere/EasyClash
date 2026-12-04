@@ -714,6 +714,7 @@ func (a *App) startMaintenance(api *CoreAPI, checkGeo bool) {
 	}
 	a.maintCancel = cancel
 	a.mu.Unlock()
+	go a.smartTestLoop(ctx, api)
 	go func() {
 		sleep := func(d time.Duration) bool {
 			select {

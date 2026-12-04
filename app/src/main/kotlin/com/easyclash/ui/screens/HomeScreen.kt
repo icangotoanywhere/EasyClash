@@ -192,7 +192,7 @@ fun HomeScreen(vm: MainViewModel, onConnect: () -> Unit, onOpenAdvanced: () -> U
                         Spacer(Modifier.height(4.dp))
                         KeyValueRow("锁定地区", "${locked.flag} ${locked.displayName}")
                         KeyValueRow("实际节点", resolveLeaf(proxies, locked.groupName))
-                        HelpText("每 ${settings.testIntervalMin} 分钟自动测速一次并切到最快节点（高级页可改）；手动测速立即生效。")
+                        HelpText("当前节点超时或慢于 3 秒时自动重测并切到最快节点；网络本身慢时改为每 ${settings.testIntervalMin} 分钟测一次（高级页可改）。手动测速立即生效。")
                     }
                 }
             }

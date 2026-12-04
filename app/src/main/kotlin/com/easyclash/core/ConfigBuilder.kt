@@ -61,7 +61,13 @@ object ConfigBuilder {
         val regionGroups: List<Region>,   // 本次生成了哪些地区组
     )
 
-    /** 自动测速组的健康检查间隔（秒）：高级页"自动测速间隔"，默认 5 分钟，兼顾耗电 */
+    /**
+     * 地区自动组在内核里的定时测速间隔（秒）：一天。内核不允许关掉定时测速（填 0 会被当成 300），
+     * 平时的测速由 vpn/SmartTest.kt 按需触发
+     */
+    const val REGION_GROUP_INTERVAL = 86400
+
+    /** 高级页"自动测速间隔"（秒），默认 5 分钟：按需测速发现网络本身慢时，改按这个间隔测 */
     fun testIntervalSec(settings: Settings) = settings.testIntervalMin.coerceIn(1, 1440) * 60
 
     private fun yaml(): Yaml {
@@ -129,7 +135,8 @@ object ConfigBuilder {
         val existingGroupNames = groups.mapNotNull { it["name"]?.toString() }.toMutableSet()
 
         val createdRegions = mutableListOf<Region>()
-        val interval = testIntervalSec(settings)
+        // 地区自动组平时不靠内核定时测速，由 SmartTest 按需驱动（当前节点慢了才重测），这里只设一个很长的间隔
+        val interval = REGION_GROUP_INTERVAL
         for (region in Regions.all) {
             if (region.groupName in existingGroupNames) { createdRegions += region; continue }
             val matched = nodeNames.filter { Regions.match(it) == region }

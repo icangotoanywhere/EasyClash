@@ -447,9 +447,16 @@ class EasyClashVpnService : VpnService() {
     private fun startNodeMonitor(api: CoreApi) {
         nodeJob?.cancel()
         nodeJob = bgScope.launch {
+            val smart = SmartTest(api) { refreshNodeInfo(api) }
+            var sinceProbe = 0L
             while (isActive) {
                 refreshNodeInfo(api)
                 delay(10_000)
+                sinceProbe += 10_000
+                if (sinceProbe >= SmartTest.PROBE_EVERY_MS && !testing) {   // 按需测速：见 SmartTest
+                    sinceProbe = 0
+                    runCatching { smart.step() }
+                }
             }
         }
     }
