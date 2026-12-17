@@ -41,6 +41,7 @@ type Settings struct {
 	BingDirect         bool              `json:"bingDirect"`
 	DirectFallback     bool              `json:"directFallback"` // 出境直连失败自动转代理
 	DualNet            bool              `json:"dualNet"`        // 两路网络并行（有线 + Wi-Fi 等），见 dualnet.go
+	NetDefaultsV2      bool              `json:"netDefaultsV2"`  // v1.0.49 把「两路网络并行」改为默认开：没有这一项的旧设置打开一次
 	UseSubscriptionDNS bool              `json:"useSubscriptionDns"`
 	TunMode            bool              `json:"tunMode"`  // false = 系统代理（默认）；true = TUN 虚拟网卡（需要管理员）
 	TunStack           string            `json:"tunStack"` // gvisor / mixed / system
@@ -64,7 +65,7 @@ type Settings struct {
 func defaultSettings() Settings {
 	return Settings{
 		Mode: "rule", AppProxyMode: "all", AppList: []string{}, AIForceProxy: true,
-		BlockQuic: true, BingDirect: true, DirectFallback: true, TunStack: "gvisor", LogLevel: "info",
+		BlockQuic: true, BingDirect: true, DirectFallback: true, DualNet: true, NetDefaultsV2: true, TunStack: "gvisor", LogLevel: "info",
 		MixedPort: 17890, GeoAutoUpdate: true, TestIntervalMin: 2,
 	}
 }
@@ -87,6 +88,10 @@ func openStore(dir string) *Store {
 	}
 	if s.settings.AppList == nil {
 		s.settings.AppList = []string{}
+	}
+	// v1.0.49 起「两路网络并行」默认开：v1.0.48 保存的设置里是关的，打开一次（之后用户再关就尊重）
+	if !s.settings.NetDefaultsV2 {
+		s.settings.DualNet, s.settings.NetDefaultsV2 = true, true
 	}
 	// v1.0.28 用过「每个程序三选一」：设为仅直连的程序 → 排除名单（仅代理没有对应项，忽略）
 	if len(s.settings.AppRoutes) > 0 {
