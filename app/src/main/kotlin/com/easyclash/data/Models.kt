@@ -77,6 +77,7 @@ data class Settings(
     var blockQuic: Boolean = true,
     var bingDirect: Boolean = true,              // 微软服务走国内（含必应国内版），键名沿用旧名以保留用户设置
     var directFallback: Boolean = true,          // 出境直连失败自动转代理
+    var cellularBackup: Boolean = false,         // 加入走移动网络的节点（Wi-Fi 优先、移动网络兜底），见 vpn/CellularPath.kt
     var useSubscriptionDns: Boolean = false,
     var tunStack: TunStack = TunStack.GVISOR,
     var logLevel: String = "info",
@@ -105,7 +106,7 @@ data class Settings(
         put("claudeConfirm", claudeConfirm); put("claudeAllowMinutes", claudeAllowMinutes)
         put("lockedRegion", lockedRegion ?: JSONObject.NULL)
         put("testIntervalMin", testIntervalMin); put("notifyStopButton", notifyStopButton); put("keepAliveAsked", keepAliveAsked); put("lastUpdateCheck", lastUpdateCheck)
-        put("ipv6", ipv6); put("blockQuic", blockQuic); put("bingDirect", bingDirect); put("directFallback", directFallback)
+        put("ipv6", ipv6); put("blockQuic", blockQuic); put("bingDirect", bingDirect); put("directFallback", directFallback); put("cellularBackup", cellularBackup)
         put("useSubscriptionDns", useSubscriptionDns)
         put("tunStack", tunStack.name); put("logLevel", logLevel)
         put("extraRules", extraRules); put("overrideYaml", overrideYaml)
@@ -148,6 +149,7 @@ data class Settings(
             s.blockQuic = o.optBoolean("blockQuic", true)
             s.bingDirect = o.optBoolean("bingDirect", true)
             s.directFallback = o.optBoolean("directFallback", true)
+            s.cellularBackup = o.optBoolean("cellularBackup", false)
             s.useSubscriptionDns = o.optBoolean("useSubscriptionDns", false)
             s.tunStack = runCatching { TunStack.valueOf(o.optString("tunStack")) }.getOrDefault(TunStack.GVISOR)
             s.logLevel = o.optString("logLevel", "info")

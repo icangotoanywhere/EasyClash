@@ -40,6 +40,7 @@ type Settings struct {
 	BlockQuic          bool              `json:"blockQuic"`
 	BingDirect         bool              `json:"bingDirect"`
 	DirectFallback     bool              `json:"directFallback"` // 出境直连失败自动转代理
+	DualNet            bool              `json:"dualNet"`        // 两路网络并行（有线 + Wi-Fi 等），见 dualnet.go
 	UseSubscriptionDNS bool              `json:"useSubscriptionDns"`
 	TunMode            bool              `json:"tunMode"`  // false = 系统代理（默认）；true = TUN 虚拟网卡（需要管理员）
 	TunStack           string            `json:"tunStack"` // gvisor / mixed / system

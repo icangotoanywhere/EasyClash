@@ -204,6 +204,12 @@ jobs:
             # 新版 gomobile 要求 x/mobile 在模块依赖里；登记成 tool 依赖，go mod tidy 才不会把它删掉
             go get -tool golang.org/x/mobile/cmd/gobind@latest
             go mod tidy
+            # 给内核打补丁：CMFA 下把节点的 interface-name 交给 App 的 socket 钩子（移动网络兜底用，见 core/patch_mihomo.py）
+            MDIR=$(go list -m -f '{{.Dir}}' github.com/metacubex/mihomo)
+            rm -rf "$RUNNER_TEMP/mihomo" && cp -r "$MDIR" "$RUNNER_TEMP/mihomo" && chmod -R u+w "$RUNNER_TEMP/mihomo"
+            python3 patch_mihomo.py "$RUNNER_TEMP/mihomo"
+            go mod edit -replace github.com/metacubex/mihomo="$RUNNER_TEMP/mihomo"
+            go mod tidy
             mkdir -p ../app/libs
             gomobile bind -target android/arm64 -androidapi 26 -tags with_gvisor,cmfa -ldflags "-s -w" -trimpath -o ../app/libs/core.aar .
           ) > "$RUNNER_TEMP/core.log" 2>&1 && ok=1 || ok=0

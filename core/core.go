@@ -29,6 +29,9 @@ import (
 // so the core's own outbound sockets (to proxy servers) are not looped back into the VPN.
 type SocketProtector interface {
 	Protect(fd int) bool
+	// ProtectIface 节点写了 interface-name 时调用（移动网络兜底）：除了 protect，还要把 socket 绑到对应网络。
+	// iface 目前只有 "easyclash-cellular"（移动网络）。返回 false 时这次连接失败（比如移动网络暂时不可用）。
+	ProtectIface(fd int, iface string) bool
 }
 
 var (
@@ -85,6 +88,7 @@ func SetProtector(p SocketProtector) {
 	protector = p
 	if p == nil {
 		dialer.DefaultSocketHook = nil
+		dialer.IfaceSocketHook = nil
 		return
 	}
 	// mihomo 在每次建立出站 TCP/UDP 连接时都会调用这个钩子
@@ -94,6 +98,17 @@ func SetProtector(p SocketProtector) {
 				log.Warnln("[Core] protect fd %d failed", fd)
 			}
 		})
+	}
+	// 补丁接口（见 patch_mihomo.py）：节点指定了网卡（「·移动网络」那份节点）时走这里
+	dialer.IfaceSocketHook = func(iface, network, address string, conn syscall.RawConn) error {
+		ok := false
+		if err := conn.Control(func(fd uintptr) { ok = p.ProtectIface(int(fd), iface) }); err != nil {
+			return err
+		}
+		if !ok {
+			return errors.New("移动网络暂时不可用")
+		}
+		return nil
 	}
 }
 

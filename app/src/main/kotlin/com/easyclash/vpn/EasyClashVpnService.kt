@@ -145,8 +145,12 @@ class EasyClashVpnService : VpnService() {
             VpnState.appendLog("[APP] TUN fd=${pfd.fd} stack=${settings.tunStack.coreValue} mode=${settings.appProxyMode} 主组=${result.mainGroup} 地区组=${result.regionGroups.size}")
 
             // 3. 启动内核
+            if (settings.cellularBackup) CellularPath.start(this@EasyClashVpnService) else CellularPath.stop(this@EasyClashVpnService)
             core.Core.setProtector(object : core.SocketProtector {
                 override fun protect(fd: Long): Boolean = this@EasyClashVpnService.protect(fd.toInt())
+                // 「·移动网络」那份节点：protect 之后再绑到移动网络（见 CellularPath）
+                override fun protectIface(fd: Long, iface: String): Boolean =
+                    this@EasyClashVpnService.protect(fd.toInt()) && (iface != CellularPath.IFACE || CellularPath.bind(fd.toInt()))
             })
             try {
                 withContext(Dispatchers.IO) { core.Core.start(store.homeDir.absolutePath, out.absolutePath) }
@@ -337,6 +341,7 @@ class EasyClashVpnService : VpnService() {
             val pfd = tun ?: return
             val out = File(store.runDir, "config.yaml")
             val result = ConfigBuilder.build(yamlText, settings, out, pfd.fd, CONTROLLER_PORT, secret, claudeGuardOn())
+            if (settings.cellularBackup) CellularPath.start(this) else CellularPath.stop(this)
             withContext(Dispatchers.IO) { core.Core.reload(out.absolutePath) }
             VpnState.setRuntime(api, result.mainGroup, result.regionGroups, out.absolutePath)
             applyRegionLock(api, result.mainGroup)
@@ -388,6 +393,7 @@ class EasyClashVpnService : VpnService() {
         VpnState.setStatus(Status.STOPPING)
         maintJob?.cancel(); maintJob = null
         nodeJob?.cancel(); nodeJob = null
+        CellularPath.stop(this)
         claudeJob?.cancel(); claudeJob = null
         screenOffReceiver?.let { runCatching { unregisterReceiver(it) } }; screenOffReceiver = null
         ClaudeGuard.reset()

@@ -132,6 +132,7 @@ func (s *Server) state() map[string]any {
 	st["platform"] = runtime.GOOS // "windows" / "darwin"：界面据此切换说明文字
 	st["tunSupported"] = tunSupported
 	st["floatBallSupported"] = floatBallSupported
+	st["dualNetInfo"] = dualNetSummary(a.store.Settings())
 	st["coreVersion"] = coreVersion()
 	st["settings"] = a.store.Settings()
 	subs := a.store.Subs()

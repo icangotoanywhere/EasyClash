@@ -1,6 +1,7 @@
 package com.easyclash.core
 
 import com.easyclash.data.Settings
+import com.easyclash.vpn.CellularPath
 import org.yaml.snakeyaml.DumperOptions
 import org.yaml.snakeyaml.LoaderOptions
 import org.yaml.snakeyaml.Yaml
@@ -66,6 +67,11 @@ object ConfigBuilder {
      * 平时的测速由 vpn/SmartTest.kt 按需触发
      */
     const val REGION_GROUP_INTERVAL = 86400
+
+    /** 移动网络兜底时地区组下面的两个子组、复制出的节点的名字后缀（SmartTest 按这些名字认出两路） */
+    const val WIFI_SUFFIX = "·Wi-Fi"
+    const val CELL_SUFFIX = "·移动网络"
+    const val CELL_NODE_SUFFIX = " ·移动网络"
 
     /** 高级页"自动测速间隔"（秒），默认 5 分钟：按需测速发现网络本身慢时，改按这个间隔测 */
     fun testIntervalSec(settings: Settings) = settings.testIntervalMin.coerceIn(1, 1440) * 60
@@ -135,6 +141,7 @@ object ConfigBuilder {
         val existingGroupNames = groups.mapNotNull { it["name"]?.toString() }.toMutableSet()
 
         val createdRegions = mutableListOf<Region>()
+        val dualRegionGroups = mutableSetOf<String>()   // 移动网络兜底时由地区组变成的手动组（不能再挂「地区选择」，否则成环）
         // 地区自动组平时不靠内核定时测速，由 SmartTest 按需驱动（当前节点慢了才重测），这里只设一个很长的间隔
         val interval = REGION_GROUP_INTERVAL
         for (region in Regions.all) {
@@ -142,6 +149,28 @@ object ConfigBuilder {
             val matched = nodeNames.filter { Regions.match(it) == region }
             if (matched.isEmpty() && providerNames.isEmpty()) continue
 
+            if (settings.cellularBackup && matched.isNotEmpty()) {
+                // 移动网络兜底：地区组变成「Wi-Fi / 移动网络」二选一的手动组，下面各一个自动组；
+                // 「·移动网络」那份节点由补丁内核经 CellularPath 绑到移动数据。选哪一路由 SmartTest 决定（Wi-Fi 优先）
+                val wifiGroup = region.groupName + WIFI_SUFFIX
+                val cellGroup = region.groupName + CELL_SUFFIX
+                val cellNames = matched.map { it + CELL_NODE_SUFFIX }
+                for (n in matched) {
+                    val orig = proxies.firstOrNull { it["name"]?.toString() == n } ?: continue
+                    val c = LinkedHashMap(orig)
+                    c["name"] = n + CELL_NODE_SUFFIX
+                    c["interface-name"] = CellularPath.IFACE
+                    c.remove("routing-mark")
+                    proxies += c
+                }
+                groups += urlTestGroup(wifiGroup, matched, providerNames, region.goPattern, Regions.infoNodeRegex.pattern, interval)
+                groups += urlTestGroup(cellGroup, cellNames, emptyList(), "", "", interval)
+                groups += linkedMapOf<String, Any?>("name" to region.groupName, "type" to "select", "proxies" to listOf(wifiGroup, cellGroup))
+                existingGroupNames += listOf(region.groupName, wifiGroup, cellGroup)
+                dualRegionGroups += region.groupName
+                createdRegions += region
+                continue
+            }
             groups += urlTestGroup(region.groupName, matched, providerNames, region.goPattern, Regions.infoNodeRegex.pattern, interval)
             existingGroupNames += region.groupName
             createdRegions += region
@@ -175,7 +204,7 @@ object ConfigBuilder {
             val nonProxy = setOf("DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE")
             for (g in groups) {
                 val name = g["name"]?.toString() ?: continue
-                if (name == REGION_SELECTOR || !isSelect(g)) continue
+                if (name == REGION_SELECTOR || !isSelect(g) || name in dualRegionGroups) continue
                 val list = (g["proxies"] as? List<Any?>)?.map { it.toString() }?.toMutableList() ?: mutableListOf()
                 val canProxy = name == mainGroup || g["use"] != null || g["include-all"] == true || g["include-all-proxies"] == true ||
                     list.any { it.uppercase() !in nonProxy }

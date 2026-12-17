@@ -183,6 +183,26 @@ func buildConfig(subYaml []byte, st Settings, runDir string, controller string, 
 		existing[str(g["name"])] = true
 	}
 
+	// 两路网络并行：每个节点复制成两份分别绑两块网卡，地区组只用复制出来的这些（见 dualnet.go）
+	regionNodes := nodeNames
+	var used []NetPath
+	if st.DualNet {
+		seen := detectNetPaths()
+		if paths := pickNetPaths(seen); len(paths) >= 2 {
+			extra, names := dualCopies(proxies, paths)
+			if len(names) > 0 {
+				proxies = append(proxies, extra...)
+				regionNodes, used = names, paths
+			}
+		}
+		dualMu.Lock()
+		dualSeen = seen
+		dualMu.Unlock()
+	}
+	dualMu.Lock()
+	dualUsed = used
+	dualMu.Unlock()
+
 	var created []*Region
 	// 地区自动组平时不靠内核定时测速，由 smarttest.go 按需驱动（当前节点慢了才重测），这里只设一个很长的间隔
 	interval := regionGroupInterval
@@ -192,7 +212,7 @@ func buildConfig(subYaml []byte, st Settings, runDir string, controller string, 
 			continue
 		}
 		var matched []any
-		for _, n := range nodeNames {
+		for _, n := range regionNodes {
 			if matchRegion(n) == region {
 				matched = append(matched, n)
 			}

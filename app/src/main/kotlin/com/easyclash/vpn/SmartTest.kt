@@ -33,6 +33,13 @@ class SmartTest(private val api: CoreApi, private val onChanged: suspend () -> U
         if (region.code != lastRegion) { slow = false; badStreak = 0; lastRegion = region.code }
         val label = "${region.flag} ${region.displayName}"
 
+        // 移动网络兜底：地区组下面是「·Wi-Fi」「·移动网络」两个子组，Wi-Fi 优先（见 ConfigBuilder）
+        val wifiGroup = region.groupName + ConfigBuilder.WIFI_SUFFIX
+        val cellGroup = region.groupName + ConfigBuilder.CELL_SUFFIX
+        val regionNow = api.proxy(region.groupName)
+        val dual = regionNow?.all?.contains(cellGroup) == true
+        val onCell = dual && regionNow?.now == cellGroup
+
         // 第 1 步：测当前节点
         val leaf = leafOf(region.groupName)
         if (leaf != null && leaf != region.groupName) {
@@ -40,6 +47,15 @@ class SmartTest(private val api: CoreApi, private val onChanged: suspend () -> U
             if (d in 1..SLOW_MS) {
                 if (slow) VpnState.appendLog("[APP] 按需测速：「$leaf」恢复到 $d ms，回到按需测速")
                 slow = false; badStreak = 0
+                // 正在用移动网络兜底：看看 Wi-Fi 那一路好了没有，好了就切回来（测 Wi-Fi 不耗移动流量）
+                if (onCell) {
+                    val bw = best(api.groupDelay(wifiGroup))
+                    if (bw in 1..SLOW_MS) {
+                        api.select(region.groupName, wifiGroup)
+                        VpnState.appendLog("[APP] 移动网络兜底：Wi-Fi 那一路恢复了（最快 $bw ms），切回 Wi-Fi")
+                        onChanged()
+                    }
+                }
                 return
             }
         }
@@ -47,14 +63,31 @@ class SmartTest(private val api: CoreApi, private val onChanged: suspend () -> U
         // 「网络本身慢」：按用户设定的间隔才整组重测
         if (slow && System.currentTimeMillis() - lastGroup < ConfigBuilder.testIntervalSec(s) * 1000L) return
 
-        // 第 2 步：整组重测
-        val res = api.groupDelay(region.groupName)
+        // 第 2 步：整组重测（两路时先测 Wi-Fi，不行再测移动网络）
         lastGroup = System.currentTimeMillis()
-        val best = res.values.filter { it > 0 }.minOrNull() ?: 0
-        if (best in 1..SLOW_MS) {
+        var bestMs = 0
+        if (dual) {
+            val bw = best(api.groupDelay(wifiGroup))
+            if (bw in 1..SLOW_MS) {
+                if (onCell) { api.select(region.groupName, wifiGroup); VpnState.appendLog("[APP] 移动网络兜底：Wi-Fi 那一路可用（最快 $bw ms），切回 Wi-Fi") }
+                bestMs = bw
+            } else {
+                val bc = best(api.groupDelay(cellGroup))
+                if (bc in 1..SLOW_MS) {
+                    if (!onCell) {
+                        api.select(region.groupName, cellGroup)
+                        VpnState.appendLog("[APP] 移动网络兜底：Wi-Fi 那一路${if (bw > 0) "太慢（最快 $bw ms）" else "不通"}，改走移动网络（最快 $bc ms）")
+                    }
+                    bestMs = bc
+                } else bestMs = listOf(bw, bc).filter { it > 0 }.minOrNull() ?: 0
+            }
+        } else {
+            bestMs = best(api.groupDelay(region.groupName))
+        }
+        if (bestMs in 1..SLOW_MS) {
             delay(1500)   // 内核对自动组的「最快」结果有几秒缓存，稍等再取最终选择
             val after = leafOf(region.groupName) ?: leaf
-            if (slow || after != leaf) VpnState.appendLog("[APP] 按需测速：当前节点超时或太慢，已重测「$label」，现用「$after」（最快 $best ms）")
+            if (slow || after != leaf) VpnState.appendLog("[APP] 按需测速：当前节点超时或太慢，已重测「$label」，现用「$after」（最快 $bestMs ms）")
             slow = false; badStreak = 0
             onChanged()
             return
@@ -67,6 +100,8 @@ class SmartTest(private val api: CoreApi, private val onChanged: suspend () -> U
         }
         onChanged()
     }
+
+    private fun best(res: Map<String, Int>) = res.values.filter { it > 0 }.minOrNull() ?: 0
 
     /** 正在用的地区自动组：锁定的地区优先；否则沿主组（全局模式沿 GLOBAL）往下找，途经的第一个地区组 */
     private suspend fun activeRegion(locked: String?, mode: ProxyMode): Region? {
