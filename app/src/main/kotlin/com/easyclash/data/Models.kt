@@ -77,7 +77,7 @@ data class Settings(
     var blockQuic: Boolean = true,
     var bingDirect: Boolean = true,              // 微软服务走国内（含必应国内版），键名沿用旧名以保留用户设置
     var directFallback: Boolean = true,          // 出境直连失败自动转代理
-    var cellularBackup: Boolean = true,          // 加入走移动网络的节点（Wi-Fi 优先、移动网络兜底），见 vpn/CellularPath.kt
+    var cellularBackup: Boolean = true,          // 两路网络并行：Wi-Fi + 移动网络（Wi-Fi 优先、移动网络兜底），见 vpn/CellularPath.kt
     var useSubscriptionDns: Boolean = false,
     var tunStack: TunStack = TunStack.GVISOR,
     var logLevel: String = "info",
