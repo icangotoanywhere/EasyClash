@@ -145,7 +145,7 @@ class EasyClashVpnService : VpnService() {
             VpnState.appendLog("[APP] TUN fd=${pfd.fd} stack=${settings.tunStack.coreValue} mode=${settings.appProxyMode} 主组=${result.mainGroup} 地区组=${result.regionGroups.size}")
 
             // 3. 启动内核
-            if (settings.cellularBackup) CellularPath.start(this@EasyClashVpnService) else CellularPath.stop(this@EasyClashVpnService)
+            CellularPath.stop(this@EasyClashVpnService)   // 移动网络按需申请，见 SmartTest.dualPath
             core.Core.setProtector(object : core.SocketProtector {
                 override fun protect(fd: Long): Boolean = this@EasyClashVpnService.protect(fd.toInt())
                 // 「·移动网络」那份节点：protect 之后再绑到移动网络（见 CellularPath）
@@ -341,7 +341,7 @@ class EasyClashVpnService : VpnService() {
             val pfd = tun ?: return
             val out = File(store.runDir, "config.yaml")
             val result = ConfigBuilder.build(yamlText, settings, out, pfd.fd, CONTROLLER_PORT, secret, claudeGuardOn())
-            if (settings.cellularBackup) CellularPath.start(this) else CellularPath.stop(this)
+            CellularPath.stop(this)   // 重载后各组回到默认（Wi-Fi），移动网络按需再申请
             withContext(Dispatchers.IO) { core.Core.reload(out.absolutePath) }
             VpnState.setRuntime(api, result.mainGroup, result.regionGroups, out.absolutePath)
             applyRegionLock(api, result.mainGroup)
@@ -453,7 +453,7 @@ class EasyClashVpnService : VpnService() {
     private fun startNodeMonitor(api: CoreApi) {
         nodeJob?.cancel()
         nodeJob = bgScope.launch {
-            val smart = SmartTest(api) { refreshNodeInfo(api) }
+            val smart = SmartTest(this@EasyClashVpnService, api) { refreshNodeInfo(api) }
             var sinceProbe = 0L
             while (isActive) {
                 refreshNodeInfo(api)
@@ -476,7 +476,9 @@ class EasyClashVpnService : VpnService() {
         // 沿策略组一路找到真实节点
         var name = if (s.mode == ProxyMode.GLOBAL) "GLOBAL" else VpnState.mainGroup
         var leaf: com.easyclash.data.ProxyItem? = null
+        var path: String? = null   // 两路网络并行时经过的那一路
         for (hop in 1..8) {   // 最多跟 8 层，防止策略组互相引用时死循环
+            if (name.endsWith(ConfigBuilder.CELL_SUFFIX)) path = "移动网络" else if (name.endsWith(ConfigBuilder.WIFI_SUFFIX)) path = "Wi-Fi"
             val p = runCatching { api.proxy(name) }.getOrNull() ?: break
             leaf = p
             name = p.now ?: break
@@ -484,7 +486,8 @@ class EasyClashVpnService : VpnService() {
         val found = leaf ?: return
         leafName = found.name
         // 通知里不显示国旗：地区名前不加旗帜，节点名里订阅自带的旗帜 emoji 也去掉（名称和代码保留）
-        val shown = when (found.name) { "DIRECT" -> "直连"; "REJECT" -> "拒绝"; else -> stripFlags(found.name) }
+        val shown = when (found.name) { "DIRECT" -> "直连"; "REJECT" -> "拒绝"; else -> stripFlags(found.name.removeSuffix(ConfigBuilder.CELL_NODE_SUFFIX)) } +
+            (path?.let { "（$it）" } ?: "")
         val region = lockedRegion(s.lockedRegion)
         nodeTitle = if (region != null) "${region.displayName} · $shown" else shown
         nodeDelay = when {

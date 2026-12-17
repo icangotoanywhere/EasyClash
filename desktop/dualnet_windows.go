@@ -8,7 +8,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// detectNetPaths 列出正在工作、有默认网关的物理网卡（有线、Wi-Fi、手机 USB 共享），排除虚拟网卡
+// detectNetPaths 列出正在工作、有默认网关的物理网卡（有线、Wi-Fi、笔记本内置移动网络、手机 USB 共享），排除虚拟网卡
 func detectNetPaths() []NetPath {
 	var size uint32 = 15000
 	var buf []byte
@@ -49,6 +49,8 @@ func detectNetPaths() []NetPath {
 		switch aa.IfType {
 		case 71: // IF_TYPE_IEEE80211
 			kind = "Wi-Fi"
+		case 243, 244: // IF_TYPE_WWANPP / WWANPP2：笔记本内置的 4G/5G 移动网络模块
+			kind = "移动网络"
 		case 6: // IF_TYPE_ETHERNET_CSMACD
 			kind = "有线"
 			if strings.Contains(low, "apple mobile device") || strings.Contains(low, "rndis") || strings.Contains(low, "remote ndis") {

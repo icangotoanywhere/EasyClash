@@ -115,7 +115,7 @@ fun HomeScreen(vm: MainViewModel, onConnect: () -> Unit, onOpenAdvanced: () -> U
                 KeyValueRow("上行", humanBytes(traffic.first) + "/s")
                 KeyValueRow("下行", humanBytes(traffic.second) + "/s")
                 val main = proxies[vm.mainGroup]
-                if (main != null) KeyValueRow("当前出口", resolveLeaf(proxies, vm.mainGroup))
+                if (main != null) KeyValueRow("当前出口", leafWithPath(proxies, vm.mainGroup))
             }
         }
 
@@ -191,7 +191,7 @@ fun HomeScreen(vm: MainViewModel, onConnect: () -> Unit, onOpenAdvanced: () -> U
                     if (locked != null) {
                         Spacer(Modifier.height(4.dp))
                         KeyValueRow("锁定地区", "${locked.flag} ${locked.displayName}")
-                        KeyValueRow("实际节点", resolveLeaf(proxies, locked.groupName))
+                        KeyValueRow("实际节点", leafWithPath(proxies, locked.groupName))
                         HelpText("当前节点超时或慢于 3 秒时自动重测并切到最快节点；网络本身慢时改为每 ${settings.testIntervalMin} 分钟测一次（高级页可改）。手动测速立即生效。")
                     }
                 }
@@ -207,6 +207,23 @@ fun HomeScreen(vm: MainViewModel, onConnect: () -> Unit, onOpenAdvanced: () -> U
         }
         Spacer(Modifier.height(24.dp))
     }
+}
+
+/** 两路网络并行时，沿策略组往下走经过了哪一路（「·Wi-Fi」或「·移动网络」子组）；没开或只有一路时为 null */
+fun netPathOf(proxies: Map<String, com.easyclash.data.ProxyItem>, start: String): String? {
+    var cur = start
+    repeat(8) {
+        if (cur.endsWith(com.easyclash.core.ConfigBuilder.CELL_SUFFIX)) return "移动网络"
+        if (cur.endsWith(com.easyclash.core.ConfigBuilder.WIFI_SUFFIX)) return "Wi-Fi"
+        cur = proxies[cur]?.now ?: return null
+    }
+    return null
+}
+
+/** 节点名加上当前走的那一路，如「日本 03（Wi-Fi）」 */
+fun leafWithPath(proxies: Map<String, com.easyclash.data.ProxyItem>, start: String): String {
+    val leaf = resolveLeaf(proxies, start).removeSuffix(com.easyclash.core.ConfigBuilder.CELL_NODE_SUFFIX)
+    return netPathOf(proxies, start)?.let { "$leaf（$it）" } ?: leaf
 }
 
 /** 沿着策略组一路找到最终的真实节点名 */

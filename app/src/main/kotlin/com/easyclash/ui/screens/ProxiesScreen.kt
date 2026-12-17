@@ -142,7 +142,7 @@ private fun GroupNode(
         }
         Column(Modifier.weight(1f).clickable { expanded = !expanded }) {
             Text((if (isMain) "★ " else "") + Regions.displayName(g.name), style = if (depth == 0) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge)
-            HelpText("${typeLabel(g.type)} · 当前：${g.now?.let { Regions.displayName(it) } ?: "—"}" + (if (g.now != null && proxies[g.now]?.isGroup == true) " → ${resolveLeaf(proxies, g.name)}" else ""))
+            HelpText("${typeLabel(g.type)} · 当前：${g.now?.let { Regions.displayName(it) } ?: "—"}" + (if (g.now != null && proxies[g.now]?.isGroup == true) " → ${resolveLeaf(proxies, g.name)}" else "") + (netPathOf(proxies, g.name)?.let { " · 线路：$it" } ?: ""))
         }
         if (depth < 2 || g.isSelectable) TextButton(onClick = { vm.testGroup(g.name) }, enabled = !busy) { Text("测速") }
         IconButton(onClick = { expanded = !expanded }) {

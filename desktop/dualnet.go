@@ -1,11 +1,11 @@
 package main
 
-// 两路网络并行（v1.0.48，Windows + Mac）：电脑同时连着两路网络（有线 + Wi-Fi，或 Wi-Fi + 手机 USB 共享等）时，
-// 把订阅里的每个节点复制成两份，分别用 interface-name 绑到两块网卡上，都放进地区自动组一起测速，
-// 哪一路、哪个节点快就用哪个；某一路断了，它那一半节点测不通，自动只用另一路。
+// 多路网络并行（v1.0.48 两路，v1.0.50 起最多三路；Windows + Mac）：电脑同时连着几路网络时（有线、Wi-Fi、
+// 笔记本内置移动网络、手机 USB 共享），把订阅里的每个节点按路数复制，分别用 interface-name 绑到各块网卡上，
+// 都放进地区自动组一起测速，哪一路、哪个节点快就用哪个；某一路断了，它那份节点测不通，自动只用其余几路。
 // 只影响走代理的流量（EasyClash 连节点服务器的那条线），国内直连仍走系统默认出口，不改系统网络设置。
 // 订阅里 proxy-providers 提供的节点不复制（只复制订阅直接写出的节点）。
-// 只选更快的一路，不做「两路叠加带宽」（负载均衡）。
+// 只选最快的一路，不做「多路叠加带宽」（负载均衡）。
 
 import (
 	"context"
@@ -18,45 +18,46 @@ import (
 // NetPath 一路可用的网络
 type NetPath struct {
 	Name  string // 网卡名称（内核 interface-name 用的名字，如「以太网」「WLAN」「en0」）
-	Kind  string // 有线 / Wi-Fi / 手机共享
+	Kind  string // 有线 / Wi-Fi / 移动网络 / 手机共享
 	Addr  string // 本机 IPv4 地址（显示用）
 	Label string // 复制出的节点名后缀
 }
 
 var (
 	dualMu   sync.Mutex
-	dualUsed []NetPath // 当前配置里实际用上的两路（没启用为空）
+	dualUsed []NetPath // 当前配置里实际用上的几路（没启用为空）
 	dualSeen []NetPath // 最近一次检测到的可用网络
 )
 
-// pickNetPaths 从检测到的网络里挑两路：优先 Wi-Fi + 一路非 Wi-Fi；没有 Wi-Fi 就取前两路
+// pickNetPaths 从检测到的网络里挑出要并用的几路（最多 maxNetPaths 路）：同一块网卡只算一次，
+// 先排有线和移动网络、再排 Wi-Fi（同类多块时按系统列出的顺序）；不到两路返回 nil（只有一路就照常单路）
+const maxNetPaths = 3
+
 func pickNetPaths(all []NetPath) []NetPath {
-	var wifi, other []NetPath
+	order := map[string]int{"有线": 0, "移动网络": 1, "手机共享": 2, "Wi-Fi": 3}
+	seen := map[string]bool{}
+	var out []NetPath
 	for _, p := range all {
-		if p.Kind == "Wi-Fi" {
-			wifi = append(wifi, p)
-		} else {
-			other = append(other, p)
+		if !seen[p.Name] {
+			seen[p.Name] = true
+			out = append(out, p)
 		}
 	}
-	var out []NetPath
-	switch {
-	case len(wifi) > 0 && len(other) > 0:
-		out = []NetPath{other[0], wifi[0]}
-	case len(other) >= 2:
-		out = other[:2]
-	case len(wifi) >= 2:
-		out = wifi[:2]
-	default:
+	sort.SliceStable(out, func(a, b int) bool { return order[out[a].Kind] < order[out[b].Kind] })
+	if len(out) > maxNetPaths {
+		out = out[:maxNetPaths]
+	}
+	if len(out) < 2 {
 		return nil
 	}
-	if out[0].Kind == out[1].Kind { // 同类两路，用网卡名区分
-		for i := range out {
+	count := map[string]int{}
+	for _, p := range out {
+		count[p.Kind]++
+	}
+	for i := range out {
+		out[i].Label = out[i].Kind
+		if count[out[i].Kind] > 1 { // 同类多块，用网卡名区分
 			out[i].Label = out[i].Kind + "·" + out[i].Name
-		}
-	} else {
-		for i := range out {
-			out[i].Label = out[i].Kind
 		}
 	}
 	return out
@@ -101,7 +102,7 @@ func dualNetSummary(st Settings) string {
 		return strings.Join(s, "，")
 	}
 	if len(used) >= 2 {
-		return "正在同时使用：" + desc(used)
+		return "正在同时使用 " + itoa(len(used)) + " 路：" + desc(used)
 	}
 	if len(seen) == 0 {
 		return "目前只检测到一路网络（或还没连接），先按单路使用；第二路连上后会自动加入"
@@ -118,8 +119,8 @@ func pathKey(ps []NetPath) string {
 	return strings.Join(k, "|")
 }
 
-// dualNetWatch 连接期间每 20 秒看一次网络：开着「两路网络并行」、而能用的两路比当前配置里的多（新连上了一路，
-// 或换了网卡）时重载配置把它加进来。少了一路不重载——它那一半节点测不通，自动只用另一路，免得来回重载断连接。
+// dualNetWatch 连接期间每 20 秒看一次网络：开着「多路网络并行」、而能用的几路和当前配置里的不同（新连上了一路，
+// 或换了网卡）、且至少有两路时重载配置。少了一路不重载——它那一半节点测不通，自动只用另一路，免得来回重载断连接。
 func (a *App) dualNetWatch(ctx context.Context, api *CoreAPI) {
 	for {
 		select {
@@ -137,7 +138,7 @@ func (a *App) dualNetWatch(ctx context.Context, api *CoreAPI) {
 		dualMu.Unlock()
 		want := pickNetPaths(seen)
 		if len(want) >= 2 && pathKey(want) != pathKey(used) {
-			appendLog("[APP] 两路网络并行：检测到可用网络有变化，重载配置")
+			appendLog("[APP] 多路网络并行：检测到可用网络有变化，重载配置")
 			go a.Reload()
 			return
 		}

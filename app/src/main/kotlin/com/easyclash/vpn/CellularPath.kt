@@ -8,7 +8,8 @@ import android.net.NetworkRequest
 import android.os.ParcelFileDescriptor
 
 /**
- * 移动网络兜底（v1.0.49）：连着 Wi-Fi 时也让移动数据保持在线，供「·移动网络」那一份节点使用。
+ * 两路网络并行（Wi-Fi + 移动网络）：需要时让移动数据在连着 Wi-Fi 时也在线，供「·移动网络」那一份节点使用。
+ * v1.0.50 起按需申请：平时不申请（系统照常挂起移动数据），SmartTest 判断 Wi-Fi 那一路不行时才 ensure，切回 Wi-Fi 后 stop。
  *
  * 安卓平时连上 Wi-Fi 就会把移动数据挂起；用 requestNetwork 要一条移动网络，系统就会让它保持可用（和很多手机的
  * 「双通道加速」同一个接口）。内核建立「·移动网络」节点的连接时，经补丁接口回调到这里（core/core.go 的
@@ -41,6 +42,15 @@ object CellularPath {
             .build()
         runCatching { cm.requestNetwork(req, cb); callback = cb }
             .onFailure { VpnState.appendLog("[APP] 移动网络兜底：申请移动网络失败：${it.message}") }
+    }
+
+    /** 按需唤醒：申请移动网络并等它就绪（最多 6 秒）。返回是否拿到了 */
+    suspend fun ensure(ctx: Context, timeoutMs: Long = 6000): Boolean {
+        network?.let { return true }
+        start(ctx)
+        var waited = 0L
+        while (network == null && waited < timeoutMs) { kotlinx.coroutines.delay(200); waited += 200 }
+        return network != null
     }
 
     fun stop(ctx: Context) {
